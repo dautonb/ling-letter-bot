@@ -59,7 +59,7 @@ RUN_SECONDS = int(env("RUN_SECONDS", "20400"))  # Thời gian chạy mỗi lư�
 TZ_OFFSET_HOURS = float(env("TZ_OFFSET_HOURS", "7"))  # Múi giờ để tính giờ yên lặng (VN = +7)
 
 # --- Chat (LLM) ---
-LLM_MODEL = env("LLM_MODEL", "meta/muse-ember-1.1:free")
+LLM_MODEL = env("LLM_MODEL", "z-ai/glm-5.3:free")
 # "1" = gửi reasoning {"enabled": true} như mẫu của OpenRouter. Trang model KHÔNG nói ERNIE-5.5-Flash-Preview có reasoning hay không:
 # nếu không hỗ trợ thì thường bị bỏ qua, còn nếu bị từ chối (400) thì lượt đó bị bỏ (không gọi lại) và các lượt sau tự bỏ tham số.
 # "0" = gửi effort "none" (tắt suy nghĩ); model không cho tắt thì cũng xử lý như trên.
@@ -176,7 +176,7 @@ TELEGRAM_TEXT_LIMIT = 4000   # Giới hạn của Telegram là 4096 ký tự/tin
 PROACTIVE_ENABLED = env("PROACTIVE_ENABLED", "1") == "1"
 PROACTIVE_MIN_IDLE = float(env("PROACTIVE_MIN_IDLE_HOURS", "5")) * 300
 PROACTIVE_MAX_IDLE = max(PROACTIVE_MIN_IDLE, float(env("PROACTIVE_MAX_IDLE_HOURS", "8")) * 300)
-MAX_UNANSWERED_PROACTIVE = 2     # Tự viết trước tối đa 2 thư liên tiếp nếu chưa được hồi âm
+MAX_UNANSWERED_PROACTIVE = 20000     # Tự viết trước tối đa 2 thư liên tiếp nếu chưa được hồi âm
 QUIET_START_HOUR = int(env("QUIET_START_HOUR", "0"))     # Không gửi thư trước từ 0h...
 QUIET_END_HOUR = int(env("QUIET_END_HOUR", "7"))         # ...đến 7h sáng (theo TZ_OFFSET_HOURS)
 
