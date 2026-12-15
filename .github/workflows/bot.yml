@@ -30,6 +30,9 @@ jobs:
       CHAT_ID: ${{ secrets.CHAT_ID }}
       # MỘT khóa OpenRouter dùng cho cả chat (ERNIE) lẫn giọng nói (HeyGen).
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      # Khóa NVIDIA NIM (dạng nvapi-..., lấy ở build.nvidia.com) cho model chat DỰ PHÒNG. Không bắt buộc: chưa tạo secret này
+      # (hoặc để trống) thì bot chạy như cũ, không có dự phòng.
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
       STATE_REPO: ${{ secrets.STATE_REPO }}
       STATE_REPO_TOKEN: ${{ secrets.STATE_REPO_TOKEN }}
       # SYSTEM_PROMPT / STYLE_REMINDER / PROACTIVE_INSTRUCTION: để TRỐNG thì bot dùng bản mặc định (Linh viết thư trong sáng theo lối
@@ -42,7 +45,7 @@ jobs:
       # Baidu ERNIE-5.5-Flash-Preview, chỉ có bản :free (miễn phí, chung hạn mức free của tài khoản:
       # 20 yêu cầu/phút và 50 yêu cầu/ngày nếu chưa nạp đủ 10 credit). Đây là bản PREVIEW mới ra (10/11/2026) nên có thể
       # đông, đổi hoặc bị gỡ bất cứ lúc nào; trang OpenRouter cũng không nêu chính sách dữ liệu của model này.
-      LLM_MODEL: "meta/muse-ember-1.1:free"
+      LLM_MODEL: "baidu/ernie-5.5-flash-preview:free"
       # Viết thư không cần suy nghĩ dài nên TẮT: bot gửi reasoning {"effort": "none"}. Trang model không nói ERNIE-5.5-Flash-Preview có tắt
       # được hay không; nếu model từ chối (lỗi 400) thì lượt đó bị BỎ (bot không gọi lại để khỏi tốn hạn mức), các lượt sau tự bỏ
       # tham số reasoning. Muốn bật suy nghĩ (như mẫu OpenRouter): đổi thành "1".
@@ -53,6 +56,13 @@ jobs:
       # ERNIE preview không có bản trả phí cùng tên). Muốn dự phòng miễn phí: "inclusionai/ling-3.0-flash:free".
       # Model không có đuôi ":free" sẽ bị tính tiền và cần credit.
       LLM_FALLBACK_MODELS: ""
+
+      # --- Chat DỰ PHÒNG: NVIDIA NIM (khác nhà cung cấp với OpenRouter nên không dính hạn mức OpenRouter) ---
+      # Khi ERNIE lỗi (HTTP lỗi, timeout, 429, câu trả lời hỏng), bot thử ĐÚNG MỘT lần với model này; cả hai cùng lỗi thì bỏ lượt.
+      # Giọng nói vẫn qua OpenRouter. Cần secret NVIDIA_API_KEY ở trên. Đây là dịch vụ dùng thử của NVIDIA nên có giới hạn tốc độ.
+      NIM_MODEL: "moonshotai/kimi-k3.1-pro"
+      NIM_REASONING_EFFORT: "low"   # Model KHÔNG tắt được suy nghĩ; thấp nhất là "low". Có thể đặt medium | high | max (chậm hơn)
+      NIM_MAX_TOKENS: "8192"        # Token suy nghĩ tính chung vào mức này
 
       # --- Giọng nói ---
       # Theo ghi chú ở bản cũ, bản :free bị OpenRouter gỡ ngày 30/11/2026 -> sau ngày đó đổi thành "heygen/heygen-voice-1-turbo"
