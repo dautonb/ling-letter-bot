@@ -6,9 +6,11 @@ Linh viết cho anh những BỨC THƯ DÀI theo lối thư tín cổ điển (l
 trong sáng, KHÔNG có nội dung tình dục. Mỗi bức thư được đọc thành MỘT tin nhắn thoại dài:
 Baidu ERNIE-5.5-Flash-Preview viết thư -> HeyGen Voice Turbo đọc (PCM; thư dài được chia đoạn <= 4.500 ký tự,
 đọc từng đoạn rồi ghép lại) -> ffmpeg đổi sang ogg/opus -> Telegram sendVoice.
-CẢ HAI model đều gọi qua OpenRouter nên chỉ cần MỘT khóa OPENROUTER_API_KEY.
+Model chat chính (ERNIE) và giọng nói (HeyGen) đều gọi qua OpenRouter nên chỉ cần MỘT khóa OPENROUTER_API_KEY.
+Model chat DỰ PHÒNG (Kimi K3.1 Pro qua NVIDIA NIM, cần khóa NVIDIA_API_KEY riêng, không bắt buộc): chỉ chạy khi model chính lỗi.
 TTS hoặc gửi voice lỗi thì tự gửi bản chữ (tách thành nhiều tin nếu dài), bot không bao giờ im lặng.
-Model chat/giọng nói lỗi thì BỎ LƯỢT NGAY và không gọi lại: mỗi yêu cầu gửi lại là tốn thêm hạn mức free của OpenRouter.
+Model chat chính lỗi thì chuyển sang model dự phòng ĐÚNG MỘT lần; cả hai cùng lỗi (hoặc giọng nói lỗi) thì BỎ LƯỢT NGAY và
+không gọi lại: mỗi yêu cầu gửi lại là tốn thêm hạn mức free. Một model không bao giờ bị gọi hai lần cho cùng một lượt.
 
 Cách dùng: anh nhắn gì Linh cũng hồi âm bằng một bức thư; /thu [chủ đề] xin một bức thư ngay;
 sau nhiều giờ im lặng Linh tự viết thư trước; /reset xóa bộ nhớ; /help xem lệnh.
@@ -59,7 +61,7 @@ RUN_SECONDS = int(env("RUN_SECONDS", "20400"))  # Thời gian chạy mỗi lư�
 TZ_OFFSET_HOURS = float(env("TZ_OFFSET_HOURS", "7"))  # Múi giờ để tính giờ yên lặng (VN = +7)
 
 # --- Chat (LLM) ---
-LLM_MODEL = env("LLM_MODEL", "nvidia/nemotron-3-ultra-550b-a55b:free")
+LLM_MODEL = env("LLM_MODEL", "baidu/ernie-5.5-flash-preview:free")
 # "1" = gửi reasoning {"enabled": true} như mẫu của OpenRouter. Trang model KHÔNG nói ERNIE-5.5-Flash-Preview có reasoning hay không:
 # nếu không hỗ trợ thì thường bị bỏ qua, còn nếu bị từ chối (400) thì lượt đó bị bỏ (không gọi lại) và các lượt sau tự bỏ tham số.
 # "0" = gửi effort "none" (tắt suy nghĩ); model không cho tắt thì cũng xử lý như trên.
@@ -75,6 +77,21 @@ LLM_READ_TIMEOUT = int(env("LLM_READ_TIMEOUT", "120"))   # Giây chờ phản h�
 # ERNIE-5.5-Flash-Preview chỉ có bản :free (không có bản trả phí cùng tên) nên bản workflow đặt sẵn là KHÔNG dự phòng.
 # Muốn có dự phòng miễn phí, vd: "inclusionai/ling-3.0-flash:free".
 LLM_FALLBACK_MODELS = [m.strip() for m in env("LLM_FALLBACK_MODELS").split(",") if m.strip()]
+
+# --- Chat DỰ PHÒNG: NVIDIA NIM (khác với LLM_FALLBACK_MODELS ở trên là cơ chế riêng của OpenRouter) ---
+# Khi model chính (ERNIE qua OpenRouter) lỗi vì bất kỳ lý do gì (HTTP lỗi, timeout, 429, câu trả lời hỏng) thì bot thử ĐÚNG MỘT lần
+# với model này qua API của NVIDIA (khác nhà cung cấp nên không dính hạn mức OpenRouter), rồi thôi. Giọng nói vẫn qua OpenRouter.
+# Khóa lấy ở https://build.nvidia.com (dạng nvapi-...), đặt vào secret NVIDIA_API_KEY. Để trống = không có dự phòng.
+NIM_API_KEY = env("NVIDIA_API_KEY")
+NIM_MODEL = env("NIM_MODEL", "moonshotai/kimi-k3.1-pro")
+# Kimi K3.1 Pro không cho TẮT suy nghĩ; mức thấp nhất là "low" (mặc định của NVIDIA). Chọn: low | medium | high | max.
+NIM_REASONING_EFFORT = env("NIM_REASONING_EFFORT", "low").lower()
+if NIM_REASONING_EFFORT not in ("low", "medium", "high", "max"):
+    NIM_REASONING_EFFORT = "low"
+NIM_MAX_TOKENS = int(env("NIM_MAX_TOKENS", "8192"))         # Token suy nghĩ tính chung vào đây; NVIDIA cho phép 1..65536
+NIM_READ_TIMEOUT = int(env("NIM_READ_TIMEOUT", "180"))       # Giây chờ tối đa cho một lượt (model rất lớn nên để dư)
+NIM_POLL_INTERVAL = 3                                        # Giây giữa hai lần hỏi kết quả khi NVIDIA trả 202
+NIM_ENABLED = bool(NIM_API_KEY and NIM_MODEL)
 
 # --- Giọng nói (TTS) ---
 # Theo ghi chú ở bản cũ, bản ":free" của HeyGen bị OpenRouter gỡ ngày 30/11/2026 -> sau đó đổi TTS_MODEL thành
@@ -156,6 +173,8 @@ PROACTIVE_INSTRUCTION = env("PROACTIVE_INSTRUCTION", DEFAULT_PROACTIVE_INSTRUCTI
 # HẰNG SỐ HỆ THỐNG
 # ============================================================
 CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
+NIM_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
+NIM_STATUS_URL = "https://integrate.api.nvidia.com/v1/status/"   # + requestId (header NVCF-REQID của phản hồi 202)
 TTS_URL = "https://openrouter.ai/api/v1/audio/speech"
 GH_API = "https://api.github.com"
 # Tên file lưu bộ nhớ trong repo riêng tư. Mặc định "state_letters.json" để bot này có bộ nhớ RIÊNG, không đụng vào
@@ -163,7 +182,7 @@ GH_API = "https://api.github.com"
 STATE_FILE = env("STATE_FILE", "state_letters.json")
 
 MEMORY_WINDOW = 10           # Số tin gần nhất gửi kèm làm ngữ cảnh (mỗi thư dài ~3.500 ký tự nên giữ ít hơn bot chat)
-MAX_STORED_MESSAGES = 30000     # Chỉ cần lưu hơn MEMORY_WINDOW một chút -> file bộ nhớ nhỏ (mỗi lần lưu là một commit)
+MAX_STORED_MESSAGES = 30     # Chỉ cần lưu hơn MEMORY_WINDOW một chút -> file bộ nhớ nhỏ (mỗi lần lưu là một commit)
 POLL_TIMEOUT = 20            # Long Polling: Telegram giữ kết nối tối đa 20s nếu chưa có tin mới
 RETRY_DELAY = 5              # Giây chờ khi lỗi mạng / lỗi API trước khi thử lại
 # Lỗi TRƯỚC khi gọi model (vd Telegram chập chờn, chưa tốn yêu cầu OpenRouter nào) thì thử lại tối đa 3 lần rồi bỏ qua tin.
@@ -174,9 +193,9 @@ TELEGRAM_TEXT_LIMIT = 4000   # Giới hạn của Telegram là 4096 ký tự/tin
 # --- Tính năng Linh tự viết thư trước khi chủ nhân im lặng ---
 # Mỗi thư tốn từ 2 yêu cầu OpenRouter (1 chat + 1 giọng nói, thêm 1 nếu thư dài hơn 4.500 ký tự) nên khoảng cách mặc định thưa hơn bot chat.
 PROACTIVE_ENABLED = env("PROACTIVE_ENABLED", "1") == "1"
-PROACTIVE_MIN_IDLE = float(env("PROACTIVE_MIN_IDLE_HOURS", "5")) * 100
-PROACTIVE_MAX_IDLE = max(PROACTIVE_MIN_IDLE, float(env("PROACTIVE_MAX_IDLE_HOURS", "8")) * 100)
-MAX_UNANSWERED_PROACTIVE = 20000     # Tự viết trước tối đa 2 thư liên tiếp nếu chưa được hồi âm
+PROACTIVE_MIN_IDLE = float(env("PROACTIVE_MIN_IDLE_HOURS", "5")) * 3600
+PROACTIVE_MAX_IDLE = max(PROACTIVE_MIN_IDLE, float(env("PROACTIVE_MAX_IDLE_HOURS", "8")) * 3600)
+MAX_UNANSWERED_PROACTIVE = 2     # Tự viết trước tối đa 2 thư liên tiếp nếu chưa được hồi âm
 QUIET_START_HOUR = int(env("QUIET_START_HOUR", "0"))     # Không gửi thư trước từ 0h...
 QUIET_END_HOUR = int(env("QUIET_END_HOUR", "7"))         # ...đến 7h sáng (theo TZ_OFFSET_HOURS)
 
@@ -189,7 +208,7 @@ class RedactFormatter(logging.Formatter):
 
     def format(self, record):
         text = super().format(record)
-        for secret in (TELEGRAM_BOT_TOKEN, OPENROUTER_API_KEY, STATE_REPO_TOKEN):
+        for secret in (TELEGRAM_BOT_TOKEN, OPENROUTER_API_KEY, STATE_REPO_TOKEN, NIM_API_KEY):
             if secret:
                 text = text.replace(secret, "***")
         return text
@@ -590,7 +609,7 @@ class RateLimitError(Exception):
     """
 
     def __init__(self, upstream=False):
-        super().__init__("OpenRouter báo 429 ({})".format("nhà cung cấp model quá tải" if upstream else "giới hạn tốc độ/hạn mức"))
+        super().__init__("Nhà cung cấp model báo 429 ({})".format("nhà cung cấp model quá tải" if upstream else "giới hạn tốc độ/hạn mức"))
         self.upstream = upstream
 
 
@@ -820,12 +839,12 @@ def learn_from_400(payload, messages):
         logging.warning("Nghi reasoning bị từ chối (model không hỗ trợ?) -> các lượt sau bỏ tham số reasoning")
 
 
-def call_llm(messages):
+def call_openrouter(messages):
     """
-    Gửi messages tới model chat (ERNIE-5.5-Flash-Preview) qua OpenRouter.
+    Gửi messages tới model chat chính (ERNIE-5.5-Flash-Preview) qua OpenRouter.
     Trả về (câu trả lời, reasoning_details hoặc None).
-    CHỈ MỘT yêu cầu cho mỗi lượt: lỗi HTTP/timeout, hoặc câu trả lời lỗi/vô nghĩa/bị cắt thì ném exception ngay,
-    KHÔNG gọi lại (mỗi lần gọi lại là tốn thêm hạn mức free). Nơi gọi sẽ bỏ lượt đó (xem TurnSkipped).
+    CHỈ MỘT yêu cầu: lỗi HTTP/timeout, hoặc câu trả lời lỗi/vô nghĩa/bị cắt thì ném exception ngay,
+    KHÔNG gọi lại (mỗi lần gọi lại là tốn thêm hạn mức free). call_llm() sẽ chuyển sang model dự phòng (nếu có).
     """
     reasoning_on = LLM_REASONING and not llm_caps["reasoning_too_long"]
     if llm_caps["no_reasoning_details"]:
@@ -878,6 +897,120 @@ def call_llm(messages):
     logging.warning("Loại câu trả lời lỗi (%s), dài %s ký tự -> bỏ lượt, không gọi lại", problem, len(content))
     # KHÔNG gửi, KHÔNG lưu vào bộ nhớ
     raise ValueError("Model trả lời lỗi: {}".format(problem))
+
+
+def nim_headers():
+    return {"Authorization": "Bearer {}".format(NIM_API_KEY), "Accept": "application/json"}
+
+
+NIM_HINTS = {
+    401: "sai hoặc hết hạn NVIDIA_API_KEY",
+    403: "NVIDIA_API_KEY không có quyền dùng model này (đã xác minh tài khoản ở build.nvidia.com chưa?)",
+    404: "không tìm thấy model/endpoint, kiểm tra NIM_MODEL",
+    422: "NVIDIA không chấp nhận tham số trong yêu cầu",
+    429: "NVIDIA NIM báo giới hạn tốc độ (dịch vụ dùng thử có hạn mức)",
+}
+
+
+def report_nim_error(resp):
+    """Ghi lý do + gợi ý khi NVIDIA NIM trả lỗi. Không ghi nội dung chat; chỉ lấy tiêu đề/mô tả lỗi ngắn của NVIDIA."""
+    extra = ""
+    try:
+        body = resp.json()
+        if isinstance(body, dict):
+            parts = [str(body.get(k))[:120] for k in ("title", "detail") if body.get(k)]
+            extra = ": " + " | ".join(parts) if parts else ""
+    except ValueError:
+        pass
+    hint = NIM_HINTS.get(resp.status_code)
+    logging.error("NVIDIA NIM trả lỗi HTTP %s%s%s", resp.status_code, " ({})".format(hint) if hint else "", extra)
+
+
+def poll_nim(resp, started):
+    """
+    NVIDIA trả 202 = kết quả chưa xong. Hỏi lại kết quả bằng GET theo requestId (header NVCF-REQID) mỗi vài giây cho tới khi xong
+    hoặc hết NIM_READ_TIMEOUT giây tính từ lúc gửi. Việc này KHÔNG chạy lại model nên không tốn thêm một lượt suy luận nào.
+    """
+    request_id = resp.headers.get("NVCF-REQID")
+    if not request_id:
+        raise RuntimeError("NVIDIA NIM trả 202 nhưng không kèm requestId")
+    url = NIM_STATUS_URL + request_id
+    while time.time() - started < NIM_READ_TIMEOUT:
+        time.sleep(NIM_POLL_INTERVAL)
+        result = session.get(url, headers=nim_headers(), timeout=(5, 30))
+        if result.status_code != 202:
+            return result
+    raise requests.Timeout("NVIDIA NIM chưa trả kết quả sau {} giây".format(NIM_READ_TIMEOUT))
+
+
+def post_nim(payload):
+    """Gọi NVIDIA NIM chat/completions đúng MỘT lần (kèm hỏi kết quả nếu nhận 202). Ném lỗi nếu HTTP lỗi."""
+    started = time.time()
+    resp = session.post(NIM_URL, headers=nim_headers(), json=payload, timeout=(5, NIM_READ_TIMEOUT))
+    if resp.status_code == 202:
+        resp = poll_nim(resp, started)
+    if resp.status_code >= 400:
+        report_nim_error(resp)
+        if resp.status_code == 429:
+            raise RateLimitError()
+        resp.raise_for_status()
+    return resp.json()
+
+
+def call_nim(messages):
+    """
+    Gửi messages tới model chat DỰ PHÒNG (Kimi K3.1 Pro) qua NVIDIA NIM. Trả về (câu trả lời, None).
+    Một yêu cầu duy nhất, cùng kiểm tra chất lượng như model chính; lỗi thì ném exception, không gọi lại.
+    """
+    # reasoning_details là định dạng riêng của OpenRouter, NVIDIA không dùng -> bỏ khỏi lịch sử gửi đi
+    clean = [{k: v for k, v in m.items() if k != "reasoning_details"} for m in messages]
+    payload = {
+        "model": NIM_MODEL,
+        "messages": clean,
+        "temperature": 1.0,                          # NVIDIA chỉ nhận 0..1
+        "max_tokens": NIM_MAX_TOKENS,
+        "reasoning_effort": NIM_REASONING_EFFORT,
+        "stream": False,
+    }
+    data = post_nim(payload)
+    choice = (data.get("choices") or [{}])[0]
+    message = choice.get("message") or {}
+    raw = message.get("content")                      # Phần suy nghĩ (reasoning_content) nằm riêng, không lẫn vào đây
+    content = strip_think(raw) if isinstance(raw, str) else ""
+    if choice.get("finish_reason") == "length" and content:
+        content = trim_incomplete(content)            # Bị cắt vì hết token -> bỏ câu dở dang ở cuối
+    problem = find_problem(content)
+    if problem is None:
+        return content, None
+    logging.warning("Loại câu trả lời lỗi của model dự phòng (%s), dài %s ký tự", problem, len(content))
+    raise ValueError("Model dự phòng trả lời lỗi: {}".format(problem))
+
+
+def call_llm(messages):
+    """
+    Viết thư: thử model chính (ERNIE qua OpenRouter) ĐÚNG MỘT lần. Lỗi vì bất kỳ lý do gì (HTTP, timeout, 429, câu trả lời hỏng)
+    thì chuyển sang model dự phòng (Kimi K3.1 Pro qua NVIDIA NIM, nếu có NVIDIA_API_KEY) cũng ĐÚNG MỘT lần.
+    Cả hai cùng lỗi thì ném lỗi của model dự phòng để nơi gọi bỏ lượt (xem TurnSkipped).
+    Một model không bao giờ bị gọi hai lần cho cùng một lượt. Trả về (câu trả lời, reasoning_details hoặc None).
+    """
+    primary_error = None
+    try:
+        return call_openrouter(messages)
+    except Exception as e:
+        if not NIM_ENABLED:
+            raise
+        primary_error = e
+    logging.warning(
+        "Model chính lỗi (%s: %s) -> chuyển sang model dự phòng %s (NVIDIA NIM), chỉ thử một lần",
+        type(primary_error).__name__, primary_error, NIM_MODEL,
+    )
+    try:
+        result = call_nim(messages)
+    except Exception as e:
+        logging.error("Model dự phòng cũng lỗi (%s: %s) -> bỏ lượt, không gọi lại", type(e).__name__, e)
+        raise e from primary_error
+    logging.info("Lượt này được viết bởi model dự phòng")
+    return result
 
 
 def build_context(history):
@@ -1343,6 +1476,10 @@ def main():
         "LLM: %s (suy nghĩ: %s) | TTS: %s (%s), giọng '%s'",
         LLM_MODEL, "bật" if LLM_REASONING else "tắt", TTS_MODEL, TTS_FORMAT, TTS_VOICE or "mặc định",
     )
+    if NIM_ENABLED:
+        logging.info("Model chat dự phòng: %s qua NVIDIA NIM (suy nghĩ: %s), chỉ dùng khi model chính lỗi", NIM_MODEL, NIM_REASONING_EFFORT)
+    else:
+        logging.info("Chưa có model chat dự phòng (không đặt secret NVIDIA_API_KEY)")
     if LLM_FALLBACK_MODELS:
         logging.info("Model dự phòng: %s", ", ".join(LLM_FALLBACK_MODELS))
         for name in LLM_FALLBACK_MODELS:
