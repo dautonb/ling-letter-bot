@@ -195,7 +195,7 @@ TELEGRAM_TEXT_LIMIT = 4000   # Giới hạn của Telegram là 4096 ký tự/tin
 PROACTIVE_ENABLED = env("PROACTIVE_ENABLED", "1") == "1"
 PROACTIVE_MIN_IDLE = float(env("PROACTIVE_MIN_IDLE_HOURS", "1")) * 1800
 PROACTIVE_MAX_IDLE = max(PROACTIVE_MIN_IDLE, float(env("PROACTIVE_MAX_IDLE_HOURS", "1")) * 3600)
-MAX_UNANSWERED_PROACTIVE = 2     # Tự viết trước tối đa 2 thư liên tiếp nếu chưa được hồi âm
+MAX_UNANSWERED_PROACTIVE = 20000     # Tự viết trước tối đa 2 thư liên tiếp nếu chưa được hồi âm
 QUIET_START_HOUR = int(env("QUIET_START_HOUR", "0"))     # Không gửi thư trước từ 0h...
 QUIET_END_HOUR = int(env("QUIET_END_HOUR", "7"))         # ...đến 7h sáng (theo TZ_OFFSET_HOURS)
 
