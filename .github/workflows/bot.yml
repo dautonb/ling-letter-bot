@@ -1,4 +1,4 @@
-name: Linh Letters (ERNIE + HeyGen)
+name: Linh Letters (DeepSeek + HeyGen)
 
 on:
   # Chạy thủ công lần đầu, và để mỗi lượt tự kích hoạt lượt kế tiếp
@@ -28,11 +28,10 @@ jobs:
       # Bot này cần TOKEN TELEGRAM RIÊNG (tạo bot mới ở @BotFather) và nên đặt trong REPO RIÊNG (file bot.yml/bot.py trùng tên với bot khác).
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       CHAT_ID: ${{ secrets.CHAT_ID }}
-      # MỘT khóa OpenRouter dùng cho cả chat (ERNIE) lẫn giọng nói (HeyGen).
+      # Viết thư: TokenRouter (chính) và SandBase (dự phòng). Giọng nói: OpenRouter.
+      TOKENROUTER_API_KEY: ${{ secrets.TOKENROUTER_API_KEY }}
+      SANDBASE_API_KEY: ${{ secrets.SANDBASE_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-      # Khóa NVIDIA NIM (dạng nvapi-..., lấy ở build.nvidia.com) cho model chat DỰ PHÒNG. Không bắt buộc: chưa tạo secret này
-      # (hoặc để trống) thì bot chạy như cũ, không có dự phòng.
-      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
       STATE_REPO: ${{ secrets.STATE_REPO }}
       STATE_REPO_TOKEN: ${{ secrets.STATE_REPO_TOKEN }}
       # SYSTEM_PROMPT / STYLE_REMINDER / PROACTIVE_INSTRUCTION: để TRỐNG thì bot dùng bản mặc định (Linh viết thư trong sáng theo lối
@@ -42,27 +41,10 @@ jobs:
       PROACTIVE_INSTRUCTION: ${{ secrets.PROACTIVE_INSTRUCTION }}
 
       # --- Chat (không nhạy cảm nên để thẳng ở đây) ---
-      # Baidu ERNIE-5.5-Flash-Preview, chỉ có bản :free (miễn phí, chung hạn mức free của tài khoản:
-      # 20 yêu cầu/phút và 50 yêu cầu/ngày nếu chưa nạp đủ 10 credit). Đây là bản PREVIEW mới ra (10/11/2026) nên có thể
-      # đông, đổi hoặc bị gỡ bất cứ lúc nào; trang OpenRouter cũng không nêu chính sách dữ liệu của model này.
-      LLM_MODEL: "z-ai/glm-5.3:free"
-      # Viết thư không cần suy nghĩ dài nên TẮT: bot gửi reasoning {"effort": "none"}. Trang model không nói ERNIE-5.5-Flash-Preview có tắt
-      # được hay không; nếu model từ chối (lỗi 400) thì lượt đó bị BỎ (bot không gọi lại để khỏi tốn hạn mức), các lượt sau tự bỏ
-      # tham số reasoning. Muốn bật suy nghĩ (như mẫu OpenRouter): đổi thành "1".
-      LLM_REASONING: "0"
-      KEEP_REASONING: "0"         # "0" = không lưu/gửi lại reasoning_details. "1" = giữ 2 câu gần nhất
-      LLM_MAX_TOKENS: "4096"      # Thư ~500 từ tiếng Việt chiếm khoảng 1.500-2.500 token; nếu model có suy nghĩ thì token suy nghĩ tính chung vào mức này
-      # Model dự phòng, cách nhau bằng dấu phẩy, thử khi ERNIE lỗi hoặc bị 429. Để trống = KHÔNG dự phòng (mặc định, vì
-      # ERNIE preview không có bản trả phí cùng tên). Muốn dự phòng miễn phí: "inclusionai/ling-3.0-flash:free".
-      # Model không có đuôi ":free" sẽ bị tính tiền và cần credit.
-      LLM_FALLBACK_MODELS: ""
-
-      # --- Chat DỰ PHÒNG: NVIDIA NIM (khác nhà cung cấp với OpenRouter nên không dính hạn mức OpenRouter) ---
-      # Khi ERNIE lỗi (HTTP lỗi, timeout, 429, câu trả lời hỏng), bot thử ĐÚNG MỘT lần với model này; cả hai cùng lỗi thì bỏ lượt.
-      # Giọng nói vẫn qua OpenRouter. Cần secret NVIDIA_API_KEY ở trên. Đây là dịch vụ dùng thử của NVIDIA nên có giới hạn tốc độ.
-      NIM_MODEL: "moonshotai/kimi-k3.1-pro"
-      NIM_REASONING_EFFORT: "low"   # Model KHÔNG tắt được suy nghĩ; thấp nhất là "low". Có thể đặt medium | high | max (chậm hơn)
-      NIM_MAX_TOKENS: "8192"        # Token suy nghĩ tính chung vào mức này
+      LLM_MODEL: "deepseek/deepseek-v4.1-flash-1214-free"          # TokenRouter
+      FALLBACK_LLM_MODEL: "deepseek/deepseek-v4.1-flash:free"      # SandBase
+      LLM_REASONING_EFFORT: "low"   # low / high / max, chỉ gửi cho TokenRouter; "" = không gửi
+      LLM_MAX_TOKENS: "8192"        # Gồm cả token suy nghĩ
 
       # --- Giọng nói ---
       # Theo ghi chú ở bản cũ, bản :free bị OpenRouter gỡ ngày 30/11/2026 -> sau ngày đó đổi thành "heygen/heygen-voice-1-turbo"
@@ -78,7 +60,7 @@ jobs:
       # STATE_FILE: "state_letters.json"     # Mặc định đã là file riêng của bot thư; đổi nếu muốn dùng tên khác
 
       # --- Thư tự viết trước khi anh im lặng ---
-      # Mỗi thư tốn 2-3 yêu cầu OpenRouter nên mặc định thưa: cách 5-8 giờ, không gửi từ 0h đến 7h sáng, tối đa 2 thư liên tiếp nếu chưa được hồi âm.
+      # Mỗi thư tốn 1 yêu cầu chat và 1-3 yêu cầu giọng nói nên mặc định thưa: cách 5-8 giờ, không gửi từ 0h đến 7h sáng, tối đa 2 thư liên tiếp nếu chưa được hồi âm.
       # PROACTIVE_ENABLED: "0"             # Bỏ comment để TẮT hẳn thư tự gửi
       PROACTIVE_MIN_IDLE_HOURS: "5"
       PROACTIVE_MAX_IDLE_HOURS: "8"
